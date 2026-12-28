@@ -62,6 +62,7 @@ class DynamicSectionScheduler(
         chunkFrames: Int,
         ridePhase: TrailRidePhase,
         isCrossfadeActive: Boolean,
+        allowLooping: Boolean = true,
     ): SectionJumpCommand? {
         if (map.sections.size < 2) return null
 
@@ -73,6 +74,12 @@ class DynamicSectionScheduler(
         previousPhase = ridePhase
 
         if (isCrossfadeActive) return null
+
+        // In Normal (non-looping) mode, let the final section finish naturally instead of jumping back
+        if (!allowLooping && (currentSection.index == map.sections.lastIndex)) {
+            clearPending()
+            return null
+        }
 
         // 1. Highest priority: crisp Landing Drop snap into a fresh DROP section!
         if (justLanded) {

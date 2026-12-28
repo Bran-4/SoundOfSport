@@ -58,6 +58,7 @@ data class AudioPlayerUiState(
     val activeZone: SongZoneType? = null,
     val isDjTransitioning: Boolean = false,
     val synthFxEnabled: Boolean = true,
+    val isLoopEnabled: Boolean = true,
     val remixJumpCount: Int = 0,
     val errorMessage: String? = null,
 ) {
@@ -95,6 +96,9 @@ class SyncedStemAudioEngine(context: Context) {
     private var synthFxEnabled = true
 
     @Volatile
+    private var isLoopEnabled = true
+
+    @Volatile
     private var isPlayingRequested = false
 
     @Volatile
@@ -105,6 +109,9 @@ class SyncedStemAudioEngine(context: Context) {
 
     @Volatile
     private var manualCrossfadeTargetFrame = -1
+
+    @Volatile
+    private var manualCrossfadeIsQuickSeek = false
 
     @Volatile
     private var isReleased = false
@@ -130,10 +137,12 @@ class SyncedStemAudioEngine(context: Context) {
     private var remixJumpCount = 0
 
     init {
+        isLoopEnabled = prefs.getBoolean(KEY_LOOP_ENABLED, true)
         availableTracks = trackLibrary.listTracks()
         if (availableTracks.isEmpty()) {
             _uiState.value = AudioPlayerUiState(
                 missingStems = StemType.entries.map { it.rawName },
+                isLoopEnabled = isLoopEnabled,
             )
         } else {
             val lastTrackId = prefs.getString(KEY_LAST_TRACK_ID, null)
@@ -143,11 +152,48 @@ class SyncedStemAudioEngine(context: Context) {
         }
     }
 
-    fun selectTrack(trackId: String) {
+    fun selectTrack(trackId: String, autoPlay: Boolean = false) {
         if (isReleased) return
-        if ((_uiState.value.selectedTrackId == trackId) && _uiState.value.isPrepared) return
+        if ((_uiState.value.selectedTrackId == trackId) && _uiState.value.isPrepared) {
+            if (autoPlay && !isPlayingRequested) {
+                isPlayingRequested = true
+            }
+            return
+        }
         val track = availableTracks.firstOrNull { it.id == trackId } ?: return
-        loadTrackAsync(track)
+        loadTrackAsync(track, autoPlay = autoPlay)
+    }
+
+    fun skipToNext(autoPlay: Boolean = true) {
+        if (isReleased || availableTracks.isEmpty()) return
+        val currentIdx = availableTracks.indexOfFirst { it.id == _uiState.value.selectedTrackId }
+        val nextIdx = if (currentIdx < 0) 0 else (currentIdx + 1) % availableTracks.size
+        val target = availableTracks[nextIdx]
+        if ((target.id == _uiState.value.selectedTrackId) && _uiState.value.isPrepared) {
+            restart()
+            if (autoPlay) isPlayingRequested = true
+        } else {
+            loadTrackAsync(target, autoPlay = autoPlay)
+        }
+    }
+
+    fun skipToPrevious(autoPlay: Boolean = true) {
+        if (isReleased || availableTracks.isEmpty()) return
+        // Spotify behavior: if > 3 seconds into track, restart current track first
+        if (_uiState.value.isPrepared && (_uiState.value.positionMs > 3_000L)) {
+            restart()
+            if (autoPlay) isPlayingRequested = true
+            return
+        }
+        val currentIdx = availableTracks.indexOfFirst { it.id == _uiState.value.selectedTrackId }
+        val prevIdx = if (currentIdx <= 0) availableTracks.lastIndex else currentIdx - 1
+        val target = availableTracks[prevIdx]
+        if ((target.id == _uiState.value.selectedTrackId) && _uiState.value.isPrepared) {
+            restart()
+            if (autoPlay) isPlayingRequested = true
+        } else {
+            loadTrackAsync(target, autoPlay = autoPlay)
+        }
     }
 
     /**
@@ -256,10 +302,11 @@ class SyncedStemAudioEngine(context: Context) {
         remixJumpCount = 0
     }
 
-    private fun loadTrackAsync(track: LibraryTrack) {
+    private fun loadTrackAsync(track: LibraryTrack, autoPlay: Boolean = false) {
         val gen = synchronized(engineLock) {
             val nextGen = ++loadGeneration
             stopPlaybackAndCloseBuffersLocked()
+            pendingPlayAfterPrepare = autoPlay
             nextGen
         }
         prefs.edit { putString(KEY_LAST_TRACK_ID, track.id) }
@@ -281,6 +328,7 @@ class SyncedStemAudioEngine(context: Context) {
             statusMessage = "Načítavam ${track.title}…",
             structureMode = structureMode,
             synthFxEnabled = synthFxEnabled,
+            isLoopEnabled = isLoopEnabled,
             errorMessage = null,
         )
 
@@ -379,6 +427,7 @@ class SyncedStemAudioEngine(context: Context) {
                             activeSectionIndex = firstSection?.index ?: 0,
                             activeZone = firstSection?.zone,
                             synthFxEnabled = synthFxEnabled,
+                            isLoopEnabled = isLoopEnabled,
                             remixJumpCount = 0,
                             errorMessage = null,
                         )
@@ -417,10 +466,33 @@ class SyncedStemAudioEngine(context: Context) {
         _uiState.value = _uiState.value.copy(synthFxEnabled = enabled)
     }
 
+    fun setLoopEnabled(enabled: Boolean) {
+        isLoopEnabled = enabled
+        prefs.edit { putBoolean(KEY_LOOP_ENABLED, enabled) }
+        _uiState.value = _uiState.value.copy(isLoopEnabled = enabled)
+    }
+
     fun jumpToSection(sectionIndex: Int) {
         val map = structureMap ?: return
         val target = map.sections.getOrNull(sectionIndex) ?: return
-        manualCrossfadeTargetFrame = target.startFrame
+        if (!isPlayingRequested) {
+            seekFrameRequest = target.startFrame
+        } else {
+            manualCrossfadeIsQuickSeek = false
+            manualCrossfadeTargetFrame = target.startFrame
+        }
+    }
+
+    fun seekToPositionFraction(fraction: Float) {
+        if (!_uiState.value.isPrepared || isReleased || (totalFrames <= 1)) return
+        val clamped = fraction.coerceIn(0f, 0.999f)
+        val targetFrame = (clamped * (totalFrames - 1)).toInt().coerceIn(0, totalFrames - 1)
+        if (!isPlayingRequested) {
+            seekFrameRequest = targetFrame
+        } else {
+            manualCrossfadeIsQuickSeek = true
+            manualCrossfadeTargetFrame = targetFrame
+        }
     }
 
     fun play() {
@@ -587,6 +659,7 @@ class SyncedStemAudioEngine(context: Context) {
 
         val smoothCoeff = 0.003f
         val manualJumpCrossfadeFrames = (sampleRate * 0.90f).toInt().coerceAtLeast(1024)
+        val quickSeekCrossfadeFrames = (sampleRate * 0.12f).toInt().coerceAtLeast(512)
         val outOtherLpAlpha = onePoleLowPassAlpha(1600f, sampleRate)
 
         try {
@@ -657,18 +730,22 @@ class SyncedStemAudioEngine(context: Context) {
 
                 val mix = targetMix
 
-                // Check manual section tap jump first
+                // Check manual section tap / timeline seek first
                 val manualTarget = manualCrossfadeTargetFrame
                 if (manualTarget >= 0) {
+                    val isQuickSeek = manualCrossfadeIsQuickSeek
                     manualCrossfadeTargetFrame = -1
+                    manualCrossfadeIsQuickSeek = false
                     xfActive = true
                     xfIsDropSnap = false
                     xfFromCursor = frameCursor
                     xfToCursor = manualTarget.coerceIn(0, framesTotal - 1)
                     xfStep = 0
-                    xfTotal = manualJumpCrossfadeFrames
-                    transitionTailFrames = (sampleRate * 1.4f).toInt()
-                    remixJumpCount++
+                    xfTotal = if (isQuickSeek) quickSeekCrossfadeFrames else manualJumpCrossfadeFrames
+                    transitionTailFrames = if (isQuickSeek) 0 else (sampleRate * 1.4f).toInt()
+                    if (!isQuickSeek) {
+                        remixJumpCount++
+                    }
                 } else if (structureMode == PlaybackStructureMode.DYNAMIC_REMIX) {
                     // Evaluate Dynamic Remix bar-quantized section transitions
                     val jumpCmd = sectionScheduler?.evaluate(
@@ -676,6 +753,7 @@ class SyncedStemAudioEngine(context: Context) {
                         chunkFrames = CHUNK_FRAMES,
                         ridePhase = mix.ridePhase,
                         isCrossfadeActive = xfActive,
+                        allowLooping = isLoopEnabled,
                     )
                     if (jumpCmd != null) {
                         xfActive = true
@@ -749,7 +827,15 @@ class SyncedStemAudioEngine(context: Context) {
                 val shadowCutoffHz = 18_000f - (curBermPressure * 16_400f)
                 val shadowAlpha = onePoleLowPassAlpha(shadowCutoffHz.coerceIn(1500f, 18_000f), sampleRate)
 
+                var reachedTrackEnd = false
+
                 for (i in 0 until CHUNK_FRAMES) {
+                    if (reachedTrackEnd) {
+                        outChunk[i * 2] = 0
+                        outChunk[(i * 2) + 1] = 0
+                        continue
+                    }
+
                     val rawDL: Float
                     val rawDR: Float
                     val rawBL: Float
@@ -765,7 +851,14 @@ class SyncedStemAudioEngine(context: Context) {
                         val idxL = frameCursor * 2
                         val idxR = idxL + 1
                         frameCursor++
-                        if (frameCursor >= framesTotal) frameCursor = 0
+                        if (frameCursor >= framesTotal) {
+                            if (isLoopEnabled) {
+                                frameCursor = 0
+                            } else {
+                                frameCursor = 0
+                                reachedTrackEnd = true
+                            }
+                        }
 
                         rawDL = drumsBuf[idxL] * INV_SHORT_MAX
                         rawDR = drumsBuf[idxR] * INV_SHORT_MAX
@@ -1047,6 +1140,31 @@ class SyncedStemAudioEngine(context: Context) {
 
                 audioTrack.write(outChunk, 0, outChunk.size, AudioTrack.WRITE_BLOCKING)
 
+                if (reachedTrackEnd) {
+                    val currentIdx = availableTracks.indexOfFirst { it.id == _uiState.value.selectedTrackId }
+                    val nextTrack = if ((currentIdx >= 0) && ((currentIdx + 1) < availableTracks.size)) {
+                        availableTracks[currentIdx + 1]
+                    } else {
+                        null
+                    }
+                    if (nextTrack != null) {
+                        isPlayingRequested = false
+                        trackIsPlaying = false
+                        runCatching { audioTrack.pause() }
+                        runCatching { audioTrack.flush() }
+                        Thread({ loadTrackAsync(nextTrack, autoPlay = true) }, "AutoAdvanceThread").start()
+                        break
+                    } else {
+                        isPlayingRequested = false
+                        trackIsPlaying = false
+                        runCatching { audioTrack.pause() }
+                        runCatching { audioTrack.flush() }
+                        sectionScheduler?.reset()
+                        updatePositionUi(0, playing = false, transitioning = false)
+                        continue
+                    }
+                }
+
                 if ((nowMs - lastUiUpdateMs) >= 100L) {
                     lastUiUpdateMs = nowMs
                     updatePositionUi(frameCursor, playing = true, transitioning = xfActive)
@@ -1097,6 +1215,7 @@ class SyncedStemAudioEngine(context: Context) {
     private companion object {
         const val PREFS_NAME = "sound_of_sport_prefs"
         const val KEY_LAST_TRACK_ID = "last_selected_track_id"
+        const val KEY_LOOP_ENABLED = "loop_playback_enabled"
         const val CHUNK_FRAMES = 512
         const val INV_SHORT_MAX = 1f / 32768f
         const val HALF_PI = (PI / 2.0).toFloat()

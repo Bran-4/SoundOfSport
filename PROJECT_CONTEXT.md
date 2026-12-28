@@ -34,19 +34,21 @@ Interaktívny Android hudobný prehrávač (`Kotlin`, `Jetpack Compose + Materia
   - `TrailAudioMapper.kt` — priorita fáz + exponenciálne vyhladzovanie + klopkový overlay
   - `ManualTrailSimulator.kt` — manuálny simulátor na testovanie so slúchadlami doma
   - `SongStructureAnalyzer.kt` — lokálna MIR analýza (sub-0.1 BPM parabolická interpolácia, 4/4 downbeat, novelty hranice na pauzách vokálov, `CALM`/`FLOW`/`DROP`)
-  - `DynamicSectionScheduler.kt` — DJ plánovač (4-dobé prechody na hranici taktu, debounce, hysteréza, okamžitý skok na `DROP` pri dopade)
+  - `DynamicSectionScheduler.kt` — DJ plánovač (4-dobé prechody na hranici taktu, debounce, hysteréza, okamžitý skok na `DROP` pri dopade, podpora `allowLooping` pre Loop vs Normálny režim)
   - `TrailSoundFxSynth.kt` — čistý bezšumový sínusový `808 Sub-Bass Impact Boom` na dopade
 - **`audio/`:**
-  - `SyncedStemAudioEngine.kt` — 1-`AudioTrack` PCM mixér (0 ms drift), real-time DSP (LPF, HPF, bezšumový `StereoHallReverb`, Mid/Side šírka, klopkový Haas/shadow/pan, progresívny real-drum tension, 4-stopový DJ crossfade, pitch-preserving tempo cez `playbackParams`)
-  - `StemPcmDecoder.kt` — 4-vláknový dekodér do 3-track LRU PCM cache + `structure.txt`
+  - `SyncedStemAudioEngine.kt` — 1-`AudioTrack` PCM mixér (0 ms drift), real-time DSP (LPF, HPF, bezšumový `StereoHallReverb`, Mid/Side šírka, klopkový Haas/shadow/pan, progresívny real-drum tension, 4-stopový DJ crossfade, pitch-preserving tempo cez `playbackParams`), **Loop (`∞`) vs Normálny režim** (auto-prechod na ďalšiu skladbu / čistý koniec), plynulé pretáčanie klikom/ťahaním na farebnú líniu (`seekToPositionFraction`) a `Next`/`Previous`
+  - `StemPcmDecoder.kt` — 4-vláknový dekodér do 3-track LRU cache + `structure.txt`
   - `TrackLibrary.kt` — správa `"stock"` a používateľských skladieb v `filesDir/tracks/`
   - `StemSeparator.kt` — rozhranie `StemSeparator` + `DspFourBandStemSeparator` (pripravené na neskoršiu výmenu za ONNX AI separáciu)
   - `PcmToM4aEncoder.kt`, `TrackImportPipeline.kt` — rýchly paralelný import MP3 → 4× AAC `.m4a`
 - **`sensors/`, `service/`, `ui/`:**
   - `sensors/AndroidSensorSource.kt` — `ACCELEROMETER`, `LINEAR_ACCELERATION` (s HPF fallbackom), `GYROSCOPE`, `PRESSURE` (~50 Hz)
   - `service/TrailSessionManager.kt` — singleton držiaci senzory, audio engine a simulátor naprieč životným cyklom Activity
-  - `service/TrailPlaybackService.kt` — `mediaPlayback` Foreground Service s aktívnym `MediaSession`, `Notification.MediaStyle`, `PARTIAL_WAKE_LOCK` (len počas prehrávania), `AudioFocusRequest` a `ACTION_AUDIO_BECOMING_NOISY`
-  - `MainActivity.kt`, `ui/SensorDebugScreen.kt`
+  - `service/TrailPlaybackService.kt` — `mediaPlayback` Foreground Service s aktívnym `MediaSession` (Play/Pause/Next/Prev/Stop), `Notification.MediaStyle`, `PARTIAL_WAKE_LOCK` (len počas prehrávania), `AudioFocusRequest` a `ACTION_AUDIO_BECOMING_NOISY`
+  - `MainActivity.kt` — tmavý edge-to-edge vstupný bod, `OpenDocument` import MP3, oprávnenia
+  - `ui/SoundOfSportScreen.kt` — 3-tabové Spotify-style tmavé UI (**Knižnica** s artworkom/+ Pridať MP3/mazaním, **Prehrávač** s farebnou klikateľnou/ťahateľnou líniou zelená·oranžová·červená + Loop/Normál + Next/Prev/Play, **Ovládanie** s prepínačom Živé senzory / Manuálny simulátor a kompletnou DSP/3-enginy/senzory telemetriou)
+  - `ui/SpotifyComponents.kt`, `ui/SpotifyIcons.kt`, `ui/theme/{Color,Theme,Type}.kt` — tmavá Spotify téma (`#121212` / `#1DB954`), vektorové Canvas ikony, `InteractiveSongTimeline`, plávajúci `SpotifyMiniPlayerBar` a horné menu `ModeAndSettingsSheet`
 
 ## 4. Build a testy
 ```powershell
@@ -61,11 +63,10 @@ Testy (`app/src/test/java/com/example/soundofsport/`):
 - `ExampleUnitTest.kt`
 
 ## 5. Plánované ďalšie kroky (Roadmap)
-1. **Overiť Foreground Service + `MediaSession`** na reálnom mobile (zhasnutý displej vo vrecku + Bluetooth tlačidlá).
-2. **Čisté „Ride UI“:** Rozdeliť obrazovku na 2 taby — čistý režim na jazdu (veľké Play/Pause, výber skladby, fáza jazdy, Dynamic/Linear) + doterajší Debug/Simulátor tab.
-3. **CSV záznamník jazdy + offline replay:** Nahrať surové 50 Hz dáta z reálneho trailu do CSV a doma si ich prehrávať cez `TrailEngineCoordinator` na doladenie prahov pre konkrétny bicykel/odpruženie.
-4. **On-Device AI separácia (BYOM v2):** Pod existujúce rozhranie `StemSeparator` pridať ONNX Runtime Mobile (`Spleeter` / `Demucs`) + `WorkManager` na pozadí.
-5. **Upratanie pred prípadným vydaním:**
+1. **Overiť Spotify UI, Loop/Normálny režim a Foreground Service + `MediaSession`** na reálnom mobile (zhasnutý displej vo vrecku + Bluetooth tlačidlá).
+2. **CSV záznamník jazdy + offline replay:** Nahrať surové 50 Hz dáta z reálneho trailu do CSV a doma si ich prehrávať cez `TrailEngineCoordinator` na doladenie prahov pre konkrétny bicykel/odpruženie.
+3. **On-Device AI separácia (BYOM v2):** Pod existujúce rozhranie `StemSeparator` pridať ONNX Runtime Mobile (`Spleeter` / `Demucs`) + `WorkManager` na pozadí.
+4. **Upratanie pred prípadným vydaním:**
    - Odstrániť nepoužívanú závislosť `androidx-media3-exoplayer` z `gradle/libs.versions.toml` a `app/build.gradle.kts`.
    - Premenovať `applicationId` / package z `com.example.soundofsport` na vlastný unikátny názov.
    - Doplniť sekciu **Credits** pre CC BY 4.0 skladby.

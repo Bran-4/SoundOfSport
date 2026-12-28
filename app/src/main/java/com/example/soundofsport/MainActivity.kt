@@ -2,9 +2,11 @@ package com.example.soundofsport
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,13 +21,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.soundofsport.service.TrailSessionManager
-import com.example.soundofsport.ui.SensorDebugScreen
+import com.example.soundofsport.ui.SoundOfSportScreen
 import com.example.soundofsport.ui.theme.SoundOfSportTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         setContent {
             SoundOfSportTheme {
                 val session = remember { TrailSessionManager.getInstance(applicationContext) }
@@ -85,7 +90,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                SensorDebugScreen(
+                SoundOfSportScreen(
                     output = sensorState,
                     audioState = audioState,
                     controlMode = controlMode,
@@ -98,12 +103,15 @@ class MainActivity : ComponentActivity() {
                     onStopBackgroundService = { session.stopBackgroundSession() },
                     onTogglePlayPause = { session.togglePlayPause() },
                     onRestartAudio = { session.restartAudio() },
-                    onSelectTrack = { trackId -> session.selectTrack(trackId) },
+                    onSkipNext = { session.skipToNext() },
+                    onSkipPrevious = { session.skipToPrevious() },
+                    onSelectTrack = { trackId, autoPlay -> session.selectTrack(trackId, autoPlay) },
                     onAddTrackClick = { pickAudioLauncher.launch(arrayOf("audio/*")) },
                     onDeleteTrack = { trackId -> session.deleteTrack(trackId) },
                     onStructureModeChange = { mode -> session.setStructureMode(mode) },
+                    onLoopToggle = { enabled -> session.setLoopEnabled(enabled) },
                     onSynthFxToggle = { enabled -> session.setSynthFxEnabled(enabled) },
-                    onJumpToSection = { sectionIdx -> session.jumpToSection(sectionIdx) },
+                    onSeekPositionFraction = { fraction -> session.seekToPositionFraction(fraction) },
                     onControlModeChange = { mode -> session.setControlMode(mode) },
                     onManualGForceChange = { value -> session.setManualGForce(value) },
                     onManualAccelerateChanged = { pressed -> session.setManualAccelerating(pressed) },

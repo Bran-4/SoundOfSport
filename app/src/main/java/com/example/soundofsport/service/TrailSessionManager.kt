@@ -138,8 +138,30 @@ class TrailSessionManager private constructor(context: Context) {
         audioEngine.restart()
     }
 
-    fun selectTrack(trackId: String) {
-        audioEngine.selectTrack(trackId)
+    fun selectTrack(trackId: String, autoPlay: Boolean = false) {
+        if (autoPlay && audioState.value.hasAllStems) {
+            TrailPlaybackService.start(appContext)
+        }
+        audioEngine.selectTrack(trackId, autoPlay = autoPlay)
+        if (autoPlay) {
+            updateSensorRegistration()
+        }
+    }
+
+    fun skipToNext() {
+        val shouldPlay = audioState.value.isPlaying
+        if (shouldPlay) {
+            TrailPlaybackService.start(appContext)
+        }
+        audioEngine.skipToNext(autoPlay = shouldPlay)
+    }
+
+    fun skipToPrevious() {
+        val shouldPlay = audioState.value.isPlaying
+        if (shouldPlay) {
+            TrailPlaybackService.start(appContext)
+        }
+        audioEngine.skipToPrevious(autoPlay = shouldPlay)
     }
 
     fun importAudioUri(uri: Uri) {
@@ -158,8 +180,16 @@ class TrailSessionManager private constructor(context: Context) {
         audioEngine.setSynthFxEnabled(enabled)
     }
 
+    fun setLoopEnabled(enabled: Boolean) {
+        audioEngine.setLoopEnabled(enabled)
+    }
+
     fun jumpToSection(sectionIndex: Int) {
         audioEngine.jumpToSection(sectionIndex)
+    }
+
+    fun seekToPositionFraction(fraction: Float) {
+        audioEngine.seekToPositionFraction(fraction)
     }
 
     fun setControlMode(mode: AudioControlMode) {

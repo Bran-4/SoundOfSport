@@ -104,6 +104,14 @@ class TrailPlaybackService : Service() {
                         session.pausePlayback()
                         stopForegroundAndSelf()
                     }
+
+                    override fun onSkipToNext() {
+                        session.skipToNext()
+                    }
+
+                    override fun onSkipToPrevious() {
+                        session.skipToPrevious()
+                    }
                 },
             )
             isActive = true
@@ -226,6 +234,8 @@ class TrailPlaybackService : Service() {
                 PlaybackState.ACTION_PLAY or
                     PlaybackState.ACTION_PAUSE or
                     PlaybackState.ACTION_PLAY_PAUSE or
+                    PlaybackState.ACTION_SKIP_TO_NEXT or
+                    PlaybackState.ACTION_SKIP_TO_PREVIOUS or
                     PlaybackState.ACTION_STOP,
             )
             .setState(stateCode, snap.positionMs, if (snap.isPlaying) 1.0f else 0.0f)

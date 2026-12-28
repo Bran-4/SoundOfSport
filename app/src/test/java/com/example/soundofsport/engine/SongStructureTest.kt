@@ -172,4 +172,36 @@ class SongStructureTest {
         val decoded = SongStructureMap.deserialize(encoded)
         assertEquals(original, decoded)
     }
+
+    @Test
+    fun schedulerDoesNotLoopFinalSectionWhenLoopingDisabled() {
+        val sampleRate = 44_100
+        val beatFrames = 22_050
+        val secLen = beatFrames * 16
+        val map = SongStructureMap(
+            bpm = 120f,
+            beatIntervalFrames = beatFrames,
+            firstBeatFrame = 0,
+            totalFrames = secLen * 3,
+            sampleRate = sampleRate,
+            sections = listOf(
+                SongSection(0, 0, secLen, 0L, 8_000L, 0.2f, 0.2f, SongZoneType.CALM),
+                SongSection(1, secLen, secLen * 2, 8_000L, 16_000L, 0.6f, 0.6f, SongZoneType.FLOW),
+                SongSection(2, secLen * 2, secLen * 3, 16_000L, 24_000L, 0.9f, 0.9f, SongZoneType.DROP),
+            ),
+        )
+        val scheduler = DynamicSectionScheduler(map)
+        var frame = (secLen * 3) - (beatFrames * 6)
+        repeat(150) {
+            val cmd = scheduler.evaluate(
+                currentFrame = frame,
+                chunkFrames = 512,
+                ridePhase = TrailRidePhase.IDLE,
+                isCrossfadeActive = false,
+                allowLooping = false,
+            )
+            assertNull("Normal (non-looping) mode must let final section end naturally", cmd)
+            frame = (frame + 512).coerceAtMost((secLen * 3) - 1)
+        }
+    }
 }
