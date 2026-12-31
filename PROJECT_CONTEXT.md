@@ -26,6 +26,7 @@ Interaktívny Android hudobný prehrávač (`Kotlin`, `Jetpack Compose + Materia
 5. **Komunikácia:** Používateľ komunikuje po **slovensky** a preferuje postupný vývoj po krokoch (keď sa len pýta alebo diskutuje, najprv navrhnúť, nie rovno prepisovať kód).
 
 ## 3. Mapa projektu (`app/src/main/java/com/example/soundofsport/`)
+- **Koreňové dokumenty:** `README.md` (verejný popis projektu), `AGENTS.md` (pravidlá pre agenta), `PROJECT_CONTEXT.md` (živý kontext).
 - **`engine/` (Pure Kotlin — bez Android závislostí):**
   - `model/SensorModels.kt` — `Vec3`, `SensorAvailability`, `SensorSnapshot`
   - `model/EngineModels.kt` — `GravityState`, `GForceState`, `RhythmState`, `TrailRidePhase`, `AudioMixState`, `TrailEngineOutput`
